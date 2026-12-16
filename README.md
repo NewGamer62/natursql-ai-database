@@ -2,6 +2,14 @@
   <img src="docs/assets/logo_white.png" alt="NaturSQL Logo" width="150" />
   <h1>NaturSQL</h1>
   <p><em>L'Intelligence Artificielle au service de votre Base de Données</em></p>
+  <p>
+    <a href="https://github.com/NewGamer62/natursql-ai-database/actions/workflows/ci.yml">
+      <img src="https://github.com/NewGamer62/natursql-ai-database/actions/workflows/ci.yml/badge.svg" alt="CI Pytest" />
+    </a>
+    <a href="https://github.com/NewGamer62/natursql-ai-database/actions/workflows/deploy-docs.yml">
+      <img src="https://github.com/NewGamer62/natursql-ai-database/actions/workflows/deploy-docs.yml/badge.svg" alt="Docs MkDocs" />
+    </a>
+  </p>
 </div>
 
 ---
@@ -43,8 +51,8 @@ Ce projet est réalisé dans le cadre de la SAE "Application Intelligente".
 
 1. **Cloner le dépôt**
    ```bash
-   git clone https://github.com/ChtiAxel/appli_intelligente.git
-   cd appli_intelligente
+   git clone https://github.com/NewGamer62/natursql-ai-database.git
+   cd natursql-ai-database
    ```
 
 2. **Démarrer les conteneurs (Base de données & Application Web)**
@@ -64,7 +72,7 @@ Le statut distingue la connexion au serveur et l'accès effectif aux requêtes.
 
 ## 📚 Documentation & Liens utiles
 
-- 🌐 **[Documentation Utilisateur complète (MkDocs en ligne)](https://chtiaxel.github.io/appli_intelligente/)**
+- 🌐 **[Documentation Utilisateur complète (MkDocs en ligne)](https://newgamer62.github.io/natursql-ai-database/)**
 - 📋 **[Gestion de Projet Trello](https://trello.com/b/y17crC4E/saeappint)**
 - 🎨 **[Maquettes & UI/UX Figma](https://www.figma.com/design/cfKw4rfIQzc63ogoopWKc4/AppliIntelligent)**
 

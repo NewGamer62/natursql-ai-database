@@ -93,8 +93,8 @@ def get_readonly_connection(
 def get_query_connection(
     timeout: float | None = None,
 ) -> pymysql.connections.Connection:
-    """Use the working application credentials with read-only session protection."""
-    return _get_readonly_session(config.DB_USER, config.DB_PASSWORD, timeout)
+    """Open a read-only session using the dedicated restricted MariaDB account."""
+    return _get_readonly_session(config.DB_READONLY_USER, config.DB_READONLY_PASSWORD, timeout)
 
 
 @contextmanager
@@ -136,7 +136,7 @@ def _classify_db_error(exc: Exception, timeout: float) -> DatabaseError:
         or isinstance(cause, (ConnectionError, BrokenPipeError))
         or isinstance(context, (ConnectionError, BrokenPipeError))
     ):
-        return DatabaseError(f"Erreur de connexion à la base de données : {exc}")
+        return DatabaseError("Erreur de connexion à la base de données.")
 
     error_code: int | None = None
     error_msg = str(exc)
@@ -179,10 +179,18 @@ def _classify_db_error(exc: Exception, timeout: float) -> DatabaseError:
             "Erreur de syntaxe SQL : la requête générée comporte une erreur de syntaxe."
         )
 
-    # Unknown table or column, ambiguous column
-    if error_code in (1146, 1054, 1052) or "ambiguous" in msg_lower:
+    # Unknown table or column, ambiguous column (never leak raw MariaDB schema names)
+    if error_code == 1146:
         return QuerySyntaxError(
-            f"Erreur de référence SQL : {error_msg}"
+            "Erreur de référence SQL : une table demandée est introuvable ou non autorisée."
+        )
+    if error_code == 1054:
+        return QuerySyntaxError(
+            "Erreur de référence SQL : une colonne demandée est introuvable."
+        )
+    if error_code == 1052 or "ambiguous" in msg_lower:
+        return QuerySyntaxError(
+            "Erreur de référence SQL : une colonne est ambiguë dans la requête."
         )
 
     # Connection errors
@@ -193,9 +201,9 @@ def _classify_db_error(exc: Exception, timeout: float) -> DatabaseError:
         or "lost connection" in msg_lower
         or "unknown mysql server host" in msg_lower
     ):
-        return DatabaseError(f"Erreur de connexion à la base de données : {error_msg}")
+        return DatabaseError("Erreur de connexion à la base de données.")
 
-    return DatabaseError(f"Erreur de base de données : {error_msg}")
+    return DatabaseError("Erreur de base de données : impossible d'exécuter la requête.")
 
 
 def strip_sql_comments(sql: str) -> str:

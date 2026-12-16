@@ -273,3 +273,71 @@ def test_tag_check_notes_escapes_html_payload():
     out = ui_gradio._tag_check_notes("*✔ <script>alert(1)</script>*")
     assert "<script>" not in out
     assert "&lt;script&gt;" in out
+
+
+# =====================================================================
+# F1 / US-39 - Tables autorisées, message_feedbacks, FOR UPDATE, "compte"
+# =====================================================================
+
+
+@pytest.mark.parametrize(
+    "blocked_sql",
+    [
+        "SELECT * FROM message_feedbacks",
+        'SELECT * FROM "compte"',
+        "SELECT * FROM details FOR UPDATE",
+        "SELECT * FROM users",
+        "SELECT * FROM details JOIN secret_table ON 1=1",
+        "SELECT * FROM appia.users",
+    ],
+)
+def test_validate_read_only_sql_blocks_unlisted_and_sensitive_tables(blocked_sql):
+    with pytest.raises(ValueError):
+        core.validate_read_only_sql(blocked_sql)
+
+
+def test_classify_db_error_hides_internal_schema_name():
+    from NaturSQL.storage.db import QuerySyntaxError, _classify_db_error
+
+    err = pymysql.err.ProgrammingError(1146, "Table 'appia.users' doesn't exist")
+    classified = _classify_db_error(err, timeout=3.0)
+    assert isinstance(classified, QuerySyntaxError)
+    assert "appia" not in str(classified)
+    assert "users" not in str(classified)
+
+
+# =====================================================================
+# F3 - _relevant_schema_tables() : cumul multi-thèmes au lieu de elif exclusifs
+# =====================================================================
+
+
+def test_relevant_schema_tables_combines_multiple_topics():
+    available = set(core.ALLOWED_TABLES)
+    tables = core._relevant_schema_tables(
+        "Quel est le volume horaire par semaine des formations BUT1 ?",
+        available,
+    )
+    assert {"volume_pn", "semaines", "formations", "formation_groupe", "maquette", "cours"}.issubset(tables)
+
+
+# =====================================================================
+# F5 - value_hints() : échappement des wildcards LIKE (% et _)
+# =====================================================================
+
+
+def test_value_hints_escapes_like_wildcards():
+    conn = MagicMock()
+    cursor = conn.cursor.return_value.__enter__.return_value
+    cursor.fetchall.side_effect = [[], [], []]
+    conn.__enter__.return_value = conn
+
+    with (
+        patch.object(core, "get_query_connection", return_value=conn),
+        patch.object(core, "_question_terms", return_value=["100%_test"]),
+    ):
+        core.value_hints("Cours 100%_test")
+
+    like_call = cursor.execute.call_args_list[-1]
+    sql_str, params = like_call.args
+    assert "ESCAPE" in sql_str
+    assert any(r"\%" in str(p) and r"\_" in str(p) for p in params)

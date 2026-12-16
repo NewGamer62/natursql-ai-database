@@ -794,11 +794,11 @@ def test_forbidden_sql_blocks_for_share_and_into():
 
 
 @patch("NaturSQL.storage.db.pymysql.connect")
-def test_query_connection_uses_application_credentials_with_readonly_protection(connect):
+def test_query_connection_uses_dedicated_readonly_credentials_with_protection(connect):
     conn = db.get_query_connection(timeout=2.0)
     assert conn is connect.return_value
-    assert connect.call_args.kwargs["user"] == config.DB_USER
-    assert connect.call_args.kwargs["password"] == config.DB_PASSWORD
+    assert connect.call_args.kwargs["user"] == config.DB_READONLY_USER
+    assert connect.call_args.kwargs["password"] == config.DB_READONLY_PASSWORD
     assert connect.call_args.kwargs["read_timeout"] == 2.0
     statements = [call.args[0] for call in conn.cursor.return_value.__enter__.return_value.execute.call_args_list]
     assert "SET SESSION TRANSACTION READ ONLY" in statements

@@ -67,9 +67,70 @@ FORBIDDEN_SQL = re.compile(
 FORBIDDEN_SYSTEM_PATTERNS = re.compile(
     r"\b(information_schema|performance_schema|mysql)\b"
     r"|(?:\b|`)(sys)(?:\b|`)\s*\."
-    r"|(?<!\bAS )\b(comptes?|utilisateurs?|privileges_utilisateurs|conversations|messages|learned_rules)\b",
+    r"|(?<!\bAS )\b(comptes?|utilisateurs?|privileges_utilisateurs|conversations|messages|message_feedbacks|learned_rules)\b",
     re.IGNORECASE,
 )
+
+_SENSITIVE_TABLE_NAMES = {
+    "compte",
+    "comptes",
+    "utilisateur",
+    "utilisateurs",
+    "privileges_utilisateurs",
+    "conversations",
+    "messages",
+    "message_feedbacks",
+    "learned_rules",
+}
+
+_SYSTEM_SCHEMAS = {
+    "information_schema",
+    "performance_schema",
+    "mysql",
+    "sys",
+}
+
+_CTE_DEF_RE = re.compile(
+    r"(?:\bWITH\s+(?:RECURSIVE\s+)?|,)\s*(?:`([^`]+)`|\"([^\"]+)\"|([A-Za-z_][A-Za-z0-9_$]*))\s*(?:\([^)]*\)\s*)?AS\s*\(",
+    re.IGNORECASE,
+)
+
+_TABLE_REF_RE = re.compile(
+    r"\b(?:FROM|JOIN)\s+"
+    r"(?!\()"
+    r"(?:(?:`([^`]+)`|\"([^\"]+)\"|([A-Za-z_][A-Za-z0-9_$]*))\s*\.\s*)?"
+    r"(?:`([^`]+)`|\"([^\"]+)\"|([A-Za-z_][A-Za-z0-9_$]*))",
+    re.IGNORECASE,
+)
+
+
+def _validate_referenced_tables(cleaned_sql: str, masked_sql: str) -> None:
+    """Ensure every table referenced after FROM/JOIN is an allowed table or CTE."""
+    cte_names: set[str] = set()
+    for match in _CTE_DEF_RE.finditer(masked_sql):
+        name = (match.group(1) or match.group(2) or match.group(3) or "").strip().lower()
+        if name:
+            cte_names.add(name)
+
+    # Scan cleaned_sql using positions from masked_sql so double-quoted identifiers
+    # (e.g. FROM "compte") are still inspected while string literals in WHERE are ignored.
+    for match in re.finditer(r"\b(?:FROM|JOIN)\b", masked_sql, re.IGNORECASE):
+        tail = cleaned_sql[match.start():]
+        ref = _TABLE_REF_RE.match(tail)
+        if not ref:
+            continue
+        schema_name = (ref.group(1) or ref.group(2) or ref.group(3) or "").strip().lower()
+        table_name = (ref.group(4) or ref.group(5) or ref.group(6) or "").strip().lower()
+        if not table_name:
+            continue
+        if schema_name and schema_name in _SYSTEM_SCHEMAS:
+            raise ValueError("L'accès aux tables système ou sensibles est interdit.")
+        if table_name in _SENSITIVE_TABLE_NAMES:
+            raise ValueError("L'accès aux tables système ou sensibles est interdit.")
+        if table_name in cte_names:
+            continue
+        if table_name not in ALLOWED_TABLES:
+            raise ValueError("Accès refusé : une table demandée n'est pas autorisée.")
 
 
 _SCHEMA_METADATA: tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]] | None = None
@@ -190,20 +251,21 @@ def _normalized_question(question: str) -> str:
 
 def _relevant_schema_tables(question: str, available_tables: set[str]) -> set[str]:
     tokens = set(re.findall(r"[a-z0-9]+", _normalized_question(question)))
+    selected: set[str] = set()
     if tokens.intersection({"competence", "competences"}):
-        selected = {"competences", "possede", "enseignants"}
-    elif tokens.intersection({"semaine", "semaines"}):
-        selected = {"maquette", "semaines", "enseignants", "cours"}
-    elif (
+        selected.update({"competences", "possede", "enseignants"})
+    if tokens.intersection({"semaine", "semaines"}):
+        selected.update({"maquette", "semaines", "enseignants", "cours"})
+    if (
         tokens.intersection({"formation", "formations", "groupe", "groupes"})
         or any(re.fullmatch(r"but[1-5]", token) for token in tokens)
     ):
-        selected = {"formations", "formation_groupe"}
-    elif tokens.intersection({"statut", "statuts"}):
-        selected = {"statut"}
-    elif tokens.intersection({"volume", "volumes"}):
-        selected = {"volume_pn", "cours", "maquette"}
-    else:
+        selected.update({"formations", "formation_groupe"})
+    if tokens.intersection({"statut", "statuts"}):
+        selected.add("statut")
+    if tokens.intersection({"volume", "volumes"}):
+        selected.update({"volume_pn", "cours", "maquette"})
+    if not selected:
         selected = {"details"}
     # Une matière se filtre par code de cours : il faut une table qui en contient.
     if not selected.intersection({"details", "cours"}) and subjects_in_question(question):
@@ -461,6 +523,7 @@ def validate_read_only_sql(sql: str) -> str:
     compact = re.sub(r"\s+", " ", masked)
     if FORBIDDEN_SYSTEM_PATTERNS.search(compact):
         raise ValueError("L'accès aux tables système ou sensibles est interdit.")
+    _validate_referenced_tables(cleaned, masked)
     return cleaned
 
 
@@ -680,8 +743,11 @@ def value_hints(question: str) -> list[dict[str, str]]:
 
                 long_terms = [t for t in terms if len(t) >= 4]
                 if long_terms:
-                    score = " + ".join("(intitule_cours LIKE %s)" for _ in long_terms)
-                    likes = tuple(f"%{t}%" for t in long_terms)
+                    score = " + ".join("(intitule_cours LIKE %s ESCAPE '\\\\')" for _ in long_terms)
+                    likes = tuple(
+                        f"%{t.replace(chr(92), chr(92) * 2).replace('%', chr(92) + '%').replace('_', chr(92) + '_')}%"
+                        for t in long_terms
+                    )
                     cursor.execute(
                         f"SELECT id_cours, intitule_cours, ({score}) AS score FROM cours "
                         f"WHERE ({score}) > 0 ORDER BY score DESC, id_cours LIMIT %s",
