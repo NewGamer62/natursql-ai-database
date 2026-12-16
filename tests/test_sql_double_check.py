@@ -25,7 +25,7 @@ from NaturSQL.ollama_client.llm import (
     _parse_arbitration,
 )
 from NaturSQL.service import core
-from NaturSQL import ui_gradio
+from NaturSQL import config, ui_gradio
 
 SQL_A = "SELECT SUM(duree_seance) AS h FROM details WHERE nom_ens = 'Buret' AND type_seance LIKE 'TP%'"
 SQL_B = "SELECT SUM(s.duree_seance) AS total FROM seances s JOIN enseignants e ON e.id_ens = s.id_ens WHERE e.nom_ens = 'Buret'"
@@ -281,7 +281,8 @@ async def test_query_b_prompt_contains_the_matched_values(client):
     body = fake.requests[0]
     assert body["system"] == SQL_VALUES_SYSTEM_PROMPT
     assert json.dumps(HINTS, ensure_ascii=False) in body["prompt"]
-    assert body["options"]["temperature"] > 0  # diversité par rapport à A
+    assert body["options"]["temperature"] == 0  # déterminisme (diversité portée par le prompt B + value_hints)
+    assert body["options"]["seed"] == config.OLLAMA_SEED
     assert body["prompt"].endswith("Question:\nHeures de Buret ?")
 
 

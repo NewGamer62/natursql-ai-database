@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="docs/assets/logo_white.png" alt="NaturSQL Logo" width="150" />
+  <img src="docs/assets/logo_white.png" alt="NaturSQL Logo" width="140" />
   <h1>NaturSQL</h1>
-  <p><em>L'Intelligence Artificielle au service de votre Base de Données</em></p>
+  <p><strong>Assistant IA souverain (100% local) de traduction du langage naturel vers SQL sécurisé sur MariaDB</strong></p>
   <p>
     <a href="https://github.com/NewGamer62/natursql-ai-database/actions/workflows/ci.yml">
       <img src="https://github.com/NewGamer62/natursql-ai-database/actions/workflows/ci.yml/badge.svg" alt="CI Pytest" />
@@ -9,80 +9,90 @@
     <a href="https://github.com/NewGamer62/natursql-ai-database/actions/workflows/deploy-docs.yml">
       <img src="https://github.com/NewGamer62/natursql-ai-database/actions/workflows/deploy-docs.yml/badge.svg" alt="Docs MkDocs" />
     </a>
+    <img src="https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white" alt="Python 3.12+" />
+    <img src="https://img.shields.io/badge/UI-Gradio-FF7C00" alt="Gradio" />
+    <img src="https://img.shields.io/badge/BDD-MariaDB%2011-003545?logo=mariadb&logoColor=white" alt="MariaDB 11" />
+    <img src="https://img.shields.io/badge/LLM-Ollama%20Local-111111" alt="Ollama Local" />
+    <img src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white" alt="Docker Compose" />
   </p>
 </div>
 
 ---
 
-## 📖 À propos du projet
+## Aperçu
 
-**NaturSQL** (Application Intelligente) est une application web qui traduit le langage naturel (français) en requêtes SQL. Ce projet a été conçu pour permettre aux utilisateurs sans connaissances techniques d'interroger directement une base de données complexe de manière intuitive et totalement sécurisée.
+<p align="center">
+  <img src="docs/assets/screen/Chat_AvecSQL.png" alt="Interface de chat NaturSQL avec SQL généré et tableau" width="820" />
+</p>
 
-Ce projet est réalisé dans le cadre de la SAE "Application Intelligente".
-
-### ✨ Fonctionnalités clés
-- **Traduction IA locale** : Utilisation d'un modèle LLM local (Ollama) pour analyser les questions et générer le SQL approprié, garantissant la confidentialité des données (aucune donnée envoyée dans le cloud).
-- **Interface Web Moderne** : Développée avec Gradio, comprenant une gestion complète de comptes utilisateurs (Inscription, Connexion, Profil).
-- **Sécurité Stricte** : Exécution des requêtes dans un environnement confiné (compte MariaDB dédié en lecture seule et transactions en lecture seule, validation SQL en lecture seule, timeout strict de 3 secondes, limitation à 50 lignes retournées).
-- **Synthèse des résultats** : Une réponse explicative en français générée par le LLM accompagne le tableau; les données restent affichées si la synthèse est indisponible.
-- **Historique & Chat** : Interface de type "chatbot" permettant de retrouver facilement ses anciennes conversations via une barre de recherche.
+**NaturSQL** permet à des utilisateurs non-techniciens (enseignants, secrétariat, administration) d'interroger une base de données relationnelle pédagogique en français naturel, sans écrire une seule ligne de SQL et **sans envoyer aucune donnée vers une API cloud externe**.
 
 ---
 
-## 🛠️ Stack Technique
+## Architecture & Pipeline
 
-- **Backend / Logique** : Python 3.12+
-- **Frontend / UI** : Gradio
-- **Base de données** : MariaDB (via `PyMySQL`)
-- **Modèle IA** : Ollama (Gemma2 / Llama3 selon configuration)
-- **Déploiement** : Docker & Docker Compose
-- **Tests Qualité** : Pytest
-- **Documentation** : MkDocs
+```mermaid
+flowchart LR
+    USER["Utilisateur"] <--> UI["Interface Gradio (SPA)"]
+    UI <--> AUTH["AuthService, RBAC & RGPD"]
+    UI <--> PIPE["Pipeline Text-to-SQL"]
+    PIPE <--> LLM["Ollama (Local)"]
+    PIPE --> GUARD["Validation Read-Only & Allowlist"]
+    GUARD <--> DB[("MariaDB (natursql_readonly)")]
+```
 
----
+### Points clés
 
-## 🚀 Installation & Lancement (Environnement de dev)
-
-### Prérequis
-- [Docker](https://www.docker.com/) et Docker Compose installés sur votre machine.
-- Un serveur [Ollama](https://ollama.com/) local fonctionnel.
-
-### Démarrage rapide
-
-1. **Cloner le dépôt**
-   ```bash
-   git clone https://github.com/NewGamer62/natursql-ai-database.git
-   cd natursql-ai-database
-   ```
-
-2. **Démarrer les conteneurs (Base de données & Application Web)**
-   ```bash
-   docker-compose up -d --build
-   ```
-
-Les questions utilisent `DB_USER` / `DB_PASSWORD` dans une session MariaDB
-en lecture seule, avec validation du SQL, limites de temps et de résultats.
-Elles ne dépendent pas de la création d'un second compte sur un ancien volume.
-Le statut distingue la connexion au serveur et l'accès effectif aux requêtes.
-
-3. **Accéder à l'application**
-   Ouvrez votre navigateur internet sur : [http://localhost:7860](http://localhost:7860)
+- **Double génération SQL et arbitrage** : génération d'une requête sur schéma seul + d'une requête guidée par les valeurs réelles correspondantes (`value_hints`), comparaison des résultats et arbitrage automatique en cas de divergence, avec `temperature: 0` et `seed` fixe pour la reproductibilité.
+- **Sécurité SQL en profondeur** : compte MariaDB dédié `natursql_readonly` (`GRANT SELECT` strictement limité aux tables pédagogiques), validation syntaxique et liste blanche de tables (`ALLOWED_TABLES`), blocage des tables système/sensibles, `LIMIT 50` forcé, timeout strict de 3s et masquage des erreurs internes MariaDB.
+- **Synthèse vérifiée & apprentissage** : reformulation en français vérifiée contre les données brutes, gestion explicite du hors-sujet et des résultats vides, boucle de feedback Like/Dislike avec règles apprises (`learned_rules`) et export CSV sécurisé.
+- **Gestion de comptes & conformité RGPD** : rôles métier (`PROF`, `SECRETAIRE`, `ADMIN`), persistance de session signée (HMAC), hachage Werkzeug, consentement RGPD tracé, export JSON de portabilité (Art. 20) et suppression de compte (Art. 17).
 
 ---
 
-## 📚 Documentation & Liens utiles
+## Stack Technique
 
-- 🌐 **[Documentation Utilisateur complète (MkDocs en ligne)](https://newgamer62.github.io/natursql-ai-database/)**
-- 📋 **[Gestion de Projet Trello](https://trello.com/b/y17crC4E/saeappint)**
-- 🎨 **[Maquettes & UI/UX Figma](https://www.figma.com/design/cfKw4rfIQzc63ogoopWKc4/AppliIntelligent)**
+| Couche | Technologies |
+| --- | --- |
+| Backend & Services | Python 3.12+, `asyncio`, `PyMySQL`, `Werkzeug`, `PyYAML` |
+| Interface Web | Gradio (architecture SPA, mode Avec SQL / Sans SQL, historique persistant) |
+| Moteur IA local | Ollama (`gemma`, `llama3`, `qwen` selon configuration `.env`) |
+| Base de données | MariaDB 11.1 conteneurisée + Adminer |
+| Qualité & CI/CD | Pytest (440+ tests unitaires & adversariaux), GitHub Actions |
+| Documentation | MkDocs Material déployé automatiquement sur GitHub Pages |
 
 ---
 
-## 👥 Équipe de Développement
+## Démarrage rapide
 
-- **Axel NAVE**
-- **Raphaël DEROO**
-- **Rémy RAMPELBERGHE**
-- **Noa GAILLARD**
+```bash
+# 1. Cloner le dépôt et préparer la configuration
+git clone https://github.com/NewGamer62/natursql-ai-database.git
+cd natursql-ai-database
+cp .env.example .env
 
---- 
+# 2. Lancer la stack complète (MariaDB + App Gradio + Adminer)
+docker compose up -d --build
+```
+
+Ouvrir ensuite [http://localhost:7860](http://localhost:7860) (Adminer sur [http://localhost:8080](http://localhost:8080)).
+
+### Lancer les tests en local
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+pytest -v
+```
+
+---
+
+## Documentation & Liens
+
+- **Documentation utilisateur & technique (MkDocs)** : https://newgamer62.github.io/natursql-ai-database/
+- **Suivi des évolutions & roadmap (Issues)** : https://github.com/NewGamer62/natursql-ai-database/issues
+
+---
+
+## Équipe initiale (SAE BUT Informatique)
+
+Projet conçu à l'IUT de Calais (ULCO) par **Noa Gaillard**, **Axel Nave**, **Raphaël Deroo** et **Rémy Rampelberghe**, puis maintenu et enrichi sur ce dépôt.

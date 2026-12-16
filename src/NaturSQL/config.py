@@ -33,6 +33,7 @@ OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://10.22.28.190:11434")
 OLLAMA_TIMEOUT_SECONDS = float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "60"))
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
 OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "10m")
+OLLAMA_SEED = int(os.getenv("OLLAMA_SEED", "42"))
 
 # --- Base de données pédagogique "appia" (MariaDB) ---
 DB_HOST = os.getenv("DB_HOST", "localhost")
@@ -48,4 +49,7 @@ DB_READONLY_PASSWORD = os.getenv("DB_READONLY_PASSWORD", "readonly_secret")
 # Limites d'exécution pour les requêtes IA
 DB_QUERY_TIMEOUT = float(os.getenv("DB_QUERY_TIMEOUT", "3.0"))
 DB_MAX_ROWS = int(os.getenv("DB_MAX_ROWS", "50"))
+
+# Clé HMAC pour les jetons de persistance de session navigateur
+SESSION_SECRET = os.getenv("SESSION_SECRET", DB_PASSWORD)
 

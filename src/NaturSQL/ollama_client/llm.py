@@ -334,7 +334,7 @@ class LLMClient:
         result = await self._generate_with_metrics(
             json.dumps(payload, ensure_ascii=False),
             system=CONTEXT_SYSTEM_PROMPT,
-            options={"temperature": 0, "num_predict": 512},
+            options={"temperature": 0, "seed": config.OLLAMA_SEED, "num_predict": 512},
             think=False,
             format="json",
         )
@@ -358,7 +358,7 @@ class LLMClient:
             result = await self._generate_with_metrics(
                 prompt,
                 system=SQL_SYSTEM_PROMPT,
-                options={"temperature": 0, "num_predict": -1},
+                options={"temperature": 0, "seed": config.OLLAMA_SEED, "num_predict": -1},
                 think=False,
             )
             responses.append(result)
@@ -399,7 +399,7 @@ class LLMClient:
             result = await self._generate_with_metrics(
                 prompt,
                 system=SQL_VALUES_SYSTEM_PROMPT,
-                options={"temperature": 0.2, "num_predict": -1},
+                options={"temperature": 0, "seed": config.OLLAMA_SEED, "num_predict": -1},
                 think=False,
             )
             responses.append(result)
@@ -455,7 +455,7 @@ class LLMClient:
         result = await self._generate_with_metrics(
             prompt,
             system=SQL_SYSTEM_PROMPT,
-            options={"temperature": 0, "num_predict": -1},
+            options={"temperature": 0, "seed": config.OLLAMA_SEED, "num_predict": -1},
             think=False,
         )
         sql = _strip_markdown_fence(result.response)
@@ -493,7 +493,7 @@ class LLMClient:
         response = await self._generate_with_metrics(
             prompt,
             system=ARBITER_SYSTEM_PROMPT,
-            options={"temperature": 0, "num_predict": -1},
+            options={"temperature": 0, "seed": config.OLLAMA_SEED, "num_predict": -1},
             think=False,
             format="json",
         )
@@ -543,7 +543,7 @@ class LLMClient:
             result = await self._generate_with_metrics(
                 prompt,
                 system=SQL_SYSTEM_PROMPT,
-                options={"temperature": 0, "num_predict": -1},
+                options={"temperature": 0, "seed": config.OLLAMA_SEED, "num_predict": -1},
                 think=False,
             )
             responses.append(result)
@@ -574,7 +574,7 @@ class LLMClient:
             )
         kwargs: dict[str, Any] = {
             "system": SUMMARY_SYSTEM_PROMPT,
-            "options": {"temperature": 0, "num_predict": 512},
+            "options": {"temperature": 0, "seed": config.OLLAMA_SEED, "num_predict": 512},
             "think": False,
         }
         if isinstance(self.client, AsyncOllamaClient):
@@ -596,7 +596,7 @@ class LLMClient:
         response = await self.client.generate(
             json.dumps(payload, ensure_ascii=False, default=str),
             system=VERIFY_SYSTEM_PROMPT,
-            options={"temperature": 0, "num_predict": 256},
+            options={"temperature": 0, "seed": config.OLLAMA_SEED, "num_predict": 256},
             think=False,
             format="json",
         )

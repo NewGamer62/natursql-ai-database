@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 import asyncio
+import hashlib
+import hmac
 import itertools
 import os
 import base64
@@ -10,10 +12,12 @@ import json
 import re
 import csv
 import tempfile
+import time
 from datetime import datetime
 import gradio as gr
 from datetime import datetime, date
 from typing import Optional, Any
+from . import config
 from .service.auth import AuthService, get_role_label, UserRole, ROLE_LABELS
 from .storage.conversations import ConversationStorage
 from .storage.users import User
@@ -1396,6 +1400,82 @@ def create_results_csv(results: list[dict]) -> str | None:
     return tmp.name
 
 
+def extract_markdown_table_rows(content: str) -> list[dict[str, str]]:
+    """Extract the first Markdown table from a stored assistant message as row dicts."""
+    if not content or not isinstance(content, str):
+        return []
+    lines = content.splitlines()
+    for idx in range(len(lines) - 2):
+        header_line = lines[idx].strip()
+        sep_line = lines[idx + 1].strip()
+        if not (header_line.startswith("|") and header_line.endswith("|")):
+            continue
+        if not (sep_line.startswith("|") and sep_line.endswith("|")):
+            continue
+        sep_cells = [c.strip() for c in sep_line.strip("|").split("|")]
+        if not sep_cells or not all(re.fullmatch(r":?-{2,}:?", c) for c in sep_cells):
+            continue
+        headers = [c.strip() for c in header_line.strip("|").split("|")]
+        if not headers:
+            continue
+        rows: list[dict[str, str]] = []
+        for row_line in lines[idx + 2 :]:
+            stripped = row_line.strip()
+            if not (stripped.startswith("|") and stripped.endswith("|")):
+                break
+            cells = [c.strip() for c in stripped.strip("|").split("|")]
+            if len(cells) < len(headers):
+                cells.extend([""] * (len(headers) - len(cells)))
+            rows.append({headers[i]: cells[i] for i in range(len(headers))})
+        if rows:
+            return rows
+    return []
+
+
+def _latest_csv_from_history(history: list[dict]) -> str | None:
+    """Regenerate a CSV export from the most recent assistant message containing a Markdown table."""
+    for msg in reversed(history or []):
+        if not isinstance(msg, dict) or msg.get("role") != "assistant":
+            continue
+        rows = extract_markdown_table_rows(str(msg.get("content") or ""))
+        if rows:
+            return create_results_csv(rows)
+    return None
+
+
+def _sign_session_token(prenom: str, nom: str, ttl_seconds: int = 86400 * 7) -> str:
+    """Create an HMAC-SHA256 signed token for browser session persistence (F5)."""
+    payload = json.dumps(
+        {"prenom": prenom, "nom": nom, "exp": int(time.time()) + ttl_seconds},
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(payload).decode("ascii")
+    sig = hmac.new(config.SESSION_SECRET.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}"
+
+
+def _verify_session_token(token: str) -> tuple[str, str] | None:
+    """Validate a signed session token and return (prenom, nom) if valid and unexpired."""
+    if not token or not isinstance(token, str) or "." not in token:
+        return None
+    b64, sig = token.rsplit(".", 1)
+    expected = hmac.new(config.SESSION_SECRET.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return None
+    try:
+        data = json.loads(base64.urlsafe_b64decode(b64.encode("ascii")).decode("utf-8"))
+        if int(data.get("exp", 0)) < int(time.time()):
+            return None
+        prenom = str(data.get("prenom") or "").strip()
+        nom = str(data.get("nom") or "").strip()
+        if not prenom or not nom:
+            return None
+        return prenom, nom
+    except Exception:
+        return None
+
+
 def _status_badges_html() -> str:
     """Return HTML status indicators for MariaDB and Ollama without emoji."""
     status = get_system_status()
@@ -1890,7 +1970,10 @@ def build_app():
 
     with gr.Blocks(title="NaturSQL Profile") as demo:
         session_user = gr.State(None)
+        session_token = gr.BrowserState("", storage_key="natursql_session_v1")
         current_conv_id = gr.State(None)
+        current_view = gr.State("signin")
+        previous_view = gr.State("signin")
 
         # En-tête (Header)
         with gr.Column(elem_classes=["header"]):
@@ -2128,35 +2211,59 @@ def build_app():
 
         # --- Callbacks ---
 
-        def go_to_page(page_name, session):
+        _AUX_PAGES = {"mentions", "privacy", "cgu", "registry", "doc"}
+
+        def go_to_page(page_name, session, cur_view="signin", prev_view="signin"):
+            target = page_name
+            next_prev = prev_view
+            if target == "back":
+                target = prev_view or "home"
+            elif target in _AUX_PAGES and cur_view not in _AUX_PAGES:
+                next_prev = cur_view
+
             s_in = s_up = prof = leg_m = leg_p = leg_c = leg_r = doc = conv = gr.update(visible=False)
-            if page_name == "mentions": leg_m = gr.update(visible=True)
-            elif page_name == "privacy": leg_p = gr.update(visible=True)
-            elif page_name == "cgu": leg_c = gr.update(visible=True)
-            elif page_name == "registry": leg_r = gr.update(visible=True)
-            elif page_name == "doc": doc = gr.update(visible=True)
-            elif page_name == "home":
-                if session is None: s_in = gr.update(visible=True)
-                else: conv = gr.update(visible=True)
-            elif page_name == "profile":
-                if session is not None: prof = gr.update(visible=True)
-            return s_in, s_up, prof, leg_m, leg_p, leg_c, leg_r, doc, conv
+            resolved_view = target
+            if target == "mentions":
+                leg_m = gr.update(visible=True)
+            elif target == "privacy":
+                leg_p = gr.update(visible=True)
+            elif target == "cgu":
+                leg_c = gr.update(visible=True)
+            elif target == "registry":
+                leg_r = gr.update(visible=True)
+            elif target == "doc":
+                doc = gr.update(visible=True)
+            elif target == "signup" and session is None:
+                s_up = gr.update(visible=True)
+                resolved_view = "signup"
+            elif target == "profile" and session is not None:
+                prof = gr.update(visible=True)
+                resolved_view = "profile"
+            else:
+                if session is None:
+                    s_in = gr.update(visible=True)
+                    resolved_view = "signin"
+                else:
+                    conv = gr.update(visible=True)
+                    resolved_view = "home"
+            return s_in, s_up, prof, leg_m, leg_p, leg_c, leg_r, doc, conv, resolved_view, next_prev
 
         page_outputs = [signin_page, signup_page, profile_page, legal_mentions_page, legal_privacy_page, legal_cgu_page, legal_registry_page, doc_page, conversation_page]
-        
-        btn_go_home.click(lambda s: go_to_page("home", s), inputs=[session_user], outputs=page_outputs)
-        btn_show_doc.click(lambda s: go_to_page("doc", s), inputs=[session_user], outputs=page_outputs)
-        btn_show_mentions.click(lambda s: go_to_page("mentions", s), inputs=[session_user], outputs=page_outputs)
-        btn_show_privacy.click(lambda s: go_to_page("privacy", s), inputs=[session_user], outputs=page_outputs)
-        btn_show_cgu.click(lambda s: go_to_page("cgu", s), inputs=[session_user], outputs=page_outputs)
-        btn_show_registry.click(lambda s: go_to_page("registry", s), inputs=[session_user], outputs=page_outputs)
-        
-        btn_back_1.click(lambda s: go_to_page("home", s), inputs=[session_user], outputs=page_outputs)
-        btn_back_2.click(lambda s: go_to_page("home", s), inputs=[session_user], outputs=page_outputs)
-        btn_back_3.click(lambda s: go_to_page("home", s), inputs=[session_user], outputs=page_outputs)
-        btn_back_4.click(lambda s: go_to_page("home", s), inputs=[session_user], outputs=page_outputs)
-        btn_back_doc.click(lambda s: go_to_page("home", s), inputs=[session_user], outputs=page_outputs)
-        btn_back_to_conv.click(lambda s: go_to_page("home", s), inputs=[session_user], outputs=page_outputs)
+        nav_outputs = page_outputs + [current_view, previous_view]
+
+        btn_go_home.click(lambda s, cv, pv: go_to_page("home", s, cv, pv), inputs=[session_user, current_view, previous_view], outputs=nav_outputs)
+        btn_show_doc.click(lambda s, cv, pv: go_to_page("doc", s, cv, pv), inputs=[session_user, current_view, previous_view], outputs=nav_outputs)
+        btn_show_mentions.click(lambda s, cv, pv: go_to_page("mentions", s, cv, pv), inputs=[session_user, current_view, previous_view], outputs=nav_outputs)
+        btn_show_privacy.click(lambda s, cv, pv: go_to_page("privacy", s, cv, pv), inputs=[session_user, current_view, previous_view], outputs=nav_outputs)
+        btn_show_cgu.click(lambda s, cv, pv: go_to_page("cgu", s, cv, pv), inputs=[session_user, current_view, previous_view], outputs=nav_outputs)
+        btn_show_registry.click(lambda s, cv, pv: go_to_page("registry", s, cv, pv), inputs=[session_user, current_view, previous_view], outputs=nav_outputs)
+
+        btn_back_1.click(lambda s, cv, pv: go_to_page("back", s, cv, pv), inputs=[session_user, current_view, previous_view], outputs=nav_outputs)
+        btn_back_2.click(lambda s, cv, pv: go_to_page("back", s, cv, pv), inputs=[session_user, current_view, previous_view], outputs=nav_outputs)
+        btn_back_3.click(lambda s, cv, pv: go_to_page("back", s, cv, pv), inputs=[session_user, current_view, previous_view], outputs=nav_outputs)
+        btn_back_4.click(lambda s, cv, pv: go_to_page("back", s, cv, pv), inputs=[session_user, current_view, previous_view], outputs=nav_outputs)
+        btn_back_doc.click(lambda s, cv, pv: go_to_page("back", s, cv, pv), inputs=[session_user, current_view, previous_view], outputs=nav_outputs)
+        btn_back_to_conv.click(lambda s, cv, pv: go_to_page("home", s, cv, pv), inputs=[session_user, current_view, previous_view], outputs=nav_outputs)
 
         _profile_card_md = _profile_card_html
 
@@ -2164,7 +2271,7 @@ def build_app():
             result = auth_service.login(first_name, last_name, password)
             if not result.ok:
                 return (
-                    gr.update(), gr.update(visible=True), gr.update(visible=False), gr.update(visible=False),
+                    gr.update(), "", "signin", gr.update(visible=True), gr.update(visible=False), gr.update(visible=False),
                     gr.update(visible=False), _status_html(result.message, ok=False), "", "",
                     [], _conv_list_html([]), None, "", gr.update(visible=False),
                     gr.update(), gr.update(value=None, interactive=False)
@@ -2182,7 +2289,8 @@ def build_app():
                 stats = {}
 
             return (
-                user, gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
+                user, _sign_session_token(user.prenom, user.nom), "home",
+                gr.update(visible=False), gr.update(visible=False), gr.update(visible=False),
                 gr.update(visible=True), "", _profile_card_md(user, stats), "",
                 gr.update(value=[], placeholder=_welcome_banner_html(user)), _conv_list_html(conversations), None,
                 header_user_name_str, gr.update(visible=True),
@@ -2193,11 +2301,56 @@ def build_app():
             do_sign_in,
             inputs=[signin_first_name, signin_last_name, signin_password],
             outputs=[
-                session_user, signin_page, signup_page, profile_page, conversation_page,
+                session_user, session_token, current_view, signin_page, signup_page, profile_page, conversation_page,
                 signin_status, profile_info, profile_status,
                 chatbot, conv_list_html, current_conv_id, header_user_name, header_profile_container,
                 system_status_box, csv_download_btn
             ]
+        )
+
+        def restore_session(token, request: gr.Request = None):
+            """Restaure la session utilisateur après un rechargement de page (F5)."""
+            identity = _verify_session_token(token)
+            if not identity:
+                return (
+                    None, "", "signin",
+                    gr.update(visible=True), gr.update(visible=False),
+                    "", "", gr.update(value=[], placeholder=_welcome_banner_html()),
+                    _conv_list_html([]), None, "", gr.update(visible=False),
+                )
+            user = auth_service.storage.find_by_name(*identity)
+            if user is None:
+                return (
+                    None, "", "signin",
+                    gr.update(visible=True), gr.update(visible=False),
+                    "", "", gr.update(value=[], placeholder=_welcome_banner_html()),
+                    _conv_list_html([]), None, "", gr.update(visible=False),
+                )
+            _set_view(request, None)
+            conversations = conv_storage.list_conversations(user.nom_util)
+            try:
+                stats = conv_storage.get_user_activity_stats(user.nom_util)
+            except Exception:
+                stats = {}
+            return (
+                user, token, "home",
+                gr.update(visible=False), gr.update(visible=True),
+                _profile_card_md(user, stats), "",
+                gr.update(value=[], placeholder=_welcome_banner_html(user)),
+                _conv_list_html(conversations), None, _header_user_html(user), gr.update(visible=True),
+            )
+
+        demo.load(
+            restore_session,
+            inputs=[session_token],
+            outputs=[
+                session_user, session_token, current_view,
+                signin_page, conversation_page,
+                profile_info, profile_status, chatbot,
+                conv_list_html, current_conv_id, header_user_name, header_profile_container,
+            ],
+            show_progress="hidden",
+            api_name=False,
         )
 
         def _profile_payload(user):
@@ -2212,8 +2365,8 @@ def build_app():
                 recent = []
             return _profile_card_html(user, stats), _profile_recent_html(recent)
 
-        def go_to_profile_view(user):
-            pages = go_to_page("profile", user)
+        def go_to_profile_view(user, cur_view, prev_view):
+            pages = go_to_page("profile", user, cur_view, prev_view)
             if user is None:
                 return (*pages, *(gr.update() for _ in range(7)))
             card_html, recent_html = _profile_payload(user)
@@ -2225,8 +2378,8 @@ def build_app():
 
         go_to_profile_btn.click(
             go_to_profile_view,
-            inputs=[session_user],
-            outputs=page_outputs + [
+            inputs=[session_user, current_view, previous_view],
+            outputs=nav_outputs + [
                 profile_info, edit_first_name, edit_last_name, profile_recent, profile_status,
                 clear_history_confirm, btn_start_clear_history,
             ],
@@ -2261,18 +2414,18 @@ def build_app():
         )
 
         def show_signup():
-            return gr.update(visible=False), gr.update(visible=True), "", False
+            return gr.update(visible=False), gr.update(visible=True), "", False, "signup"
 
         def show_signin():
-            return gr.update(visible=False), gr.update(visible=True), ""
+            return gr.update(visible=False), gr.update(visible=True), "", "signin"
 
-        go_to_signup.click(show_signup, outputs=[signin_page, signup_page, signup_status, signup_rgpd])
-        go_to_signin.click(show_signin, outputs=[signup_page, signin_page, signin_status])
+        go_to_signup.click(show_signup, outputs=[signin_page, signup_page, signup_status, signup_rgpd, current_view])
+        go_to_signin.click(show_signin, outputs=[signup_page, signin_page, signin_status, current_view])
 
         def do_disconnect(request: gr.Request = None):
             _forget_view(request)
             return (
-                None, gr.update(visible=True), gr.update(visible=False), gr.update(visible=False), "", "", "",
+                None, "", "signin", gr.update(visible=True), gr.update(visible=False), gr.update(visible=False), "", "", "",
                 "",
                 gr.update(value=[], placeholder=_welcome_banner_html()), _conv_list_html([]), None, "", gr.update(visible=False),
                 gr.update(value=_status_badges_html()), gr.update(value=None, interactive=False)
@@ -2281,7 +2434,7 @@ def build_app():
         disconnect_button.click(
             do_disconnect,
             outputs=[
-                session_user, signin_page, profile_page, conversation_page, signin_first_name, signin_last_name, signin_password,
+                session_user, session_token, current_view, signin_page, profile_page, conversation_page, signin_first_name, signin_last_name, signin_password,
                 profile_status,
                 chatbot, conv_list_html, current_conv_id, header_user_name, header_profile_container,
                 system_status_box, csv_download_btn
@@ -2302,10 +2455,10 @@ def build_app():
 
         def do_save_profile(user, first_name, last_name):
             if user is None:
-                return user, _status_html("Session expirée, merci de vous reconnecter.", ok=False), gr.update(), gr.update(), gr.update(), gr.update()
+                return user, "", _status_html("Session expirée, merci de vous reconnecter.", ok=False), gr.update(), gr.update(), gr.update(), gr.update()
             result = auth_service.update_profile(user, first_name, last_name)
             if not result.ok:
-                return user, _status_html(result.message, ok=False), gr.update(), gr.update(), gr.update(), gr.update()
+                return user, gr.update(), _status_html(result.message, ok=False), gr.update(), gr.update(), gr.update(), gr.update()
             updated_user = result.user or user
             gr.Info(result.message)
             try:
@@ -2313,14 +2466,15 @@ def build_app():
             except Exception:
                 stats = {}
             return (
-                updated_user, _status_html(result.message, ok=True), _profile_card_html(updated_user, stats),
+                updated_user, _sign_session_token(updated_user.prenom, updated_user.nom),
+                _status_html(result.message, ok=True), _profile_card_html(updated_user, stats),
                 _header_user_html(updated_user), updated_user.prenom, updated_user.nom,
             )
 
         save_profile_button.click(
             do_save_profile,
             inputs=[session_user, edit_first_name, edit_last_name],
-            outputs=[session_user, profile_status, profile_info, header_user_name, edit_first_name, edit_last_name],
+            outputs=[session_user, session_token, profile_status, profile_info, header_user_name, edit_first_name, edit_last_name],
         )
 
         # --- Effacer l'historique (le compte est conservé) ---
@@ -2390,7 +2544,7 @@ def build_app():
             if user is None:
                 gr.Warning("Session expirée ou invalide.")
                 return (
-                    user, gr.update(), gr.update(), gr.update(),
+                    user, "", "signin", gr.update(), gr.update(), gr.update(),
                     gr.update(), gr.update(), "",
                     gr.update(), gr.update(), gr.update(),
                     gr.update(), gr.update()
@@ -2399,7 +2553,7 @@ def build_app():
             if not result.ok:
                 gr.Warning(result.message)
                 return (
-                    user, gr.update(), gr.update(), gr.update(),
+                    user, gr.update(), gr.update(), gr.update(), gr.update(), gr.update(),
                     gr.update(visible=True), gr.update(visible=False), "",
                     gr.update(), gr.update(), gr.update(),
                     gr.update(), gr.update()
@@ -2407,7 +2561,7 @@ def build_app():
             gr.Info("Votre compte et toutes vos données ont été définitivement supprimés.")
             _forget_view(request)
             return (
-                None, gr.update(visible=True), gr.update(visible=False), gr.update(visible=False),
+                None, "", "signin", gr.update(visible=True), gr.update(visible=False), gr.update(visible=False),
                 gr.update(visible=False), gr.update(visible=True), "",
                 gr.update(value=[], placeholder=_welcome_banner_html()), _conv_list_html([]), None,
                 "", gr.update(visible=False)
@@ -2417,7 +2571,7 @@ def build_app():
             do_delete_account,
             inputs=[session_user, delete_password_input],
             outputs=[
-                session_user, signin_page, profile_page, conversation_page,
+                session_user, session_token, current_view, signin_page, profile_page, conversation_page,
                 delete_confirm_section, btn_start_delete_account, delete_password_input,
                 chatbot, conv_list_html, current_conv_id,
                 header_user_name, header_profile_container
@@ -2433,7 +2587,8 @@ def build_app():
             if not message or not message.strip():
                 return gr.update(), gr.update()
             if history and _is_typing(history[-1]):
-                raise gr.Error("Une réponse est déjà en cours de génération dans cette discussion. Patientez avant d'envoyer une nouvelle question.")
+                gr.Warning("Une réponse est déjà en cours de génération dans cette discussion. Patientez avant d'envoyer une nouvelle question.")
+                return gr.update(), gr.update()
             return (
                 gr.update(value="", interactive=False),
                 history + [{"role": "user", "content": message}, {"role": "assistant", "content": TYPING_HTML}],
@@ -2717,10 +2872,12 @@ def build_app():
 
         def add_feedback_msg(feedback_text, history, current_cid, request: gr.Request = None):
             if not feedback_text or not feedback_text.strip():
-                raise gr.Error("Le message de correction ne peut pas être vide.")
+                gr.Warning("Le message de correction ne peut pas être vide.")
+                return gr.update(), gr.update(), gr.update()
             view = _view(request)
             if current_cid is not None and current_cid in view["pending"]:
-                raise gr.Error("Une réponse est déjà en cours de génération dans cette discussion.")
+                gr.Warning("Une réponse est déjà en cours de génération dans cette discussion.")
+                return gr.update(), gr.update(), gr.update()
             if current_cid is not None:
                 conv_storage.add_feedback(
                     conversation_id=current_cid,
@@ -2799,9 +2956,16 @@ def build_app():
                 history = _history_from_messages(conv_storage.get_messages(cid))
                 usage = conv_storage.get_conversation_usage(cid)
                 is_pending = cid in _view(request)["pending"]
+                csv_file = None if is_pending else _latest_csv_from_history(history)
                 if is_pending:
                     history.append({"role": "assistant", "content": TYPING_HTML})
-                return history, cid, _conv_list_html(conversations, cid, usage), gr.update(value=None, interactive=False), gr.update(interactive=not is_pending)
+                return (
+                    history,
+                    cid,
+                    _conv_list_html(conversations, cid, usage),
+                    gr.update(value=csv_file, interactive=bool(csv_file)),
+                    gr.update(interactive=not is_pending),
+                )
 
             if action == "rename":
                 title = str(payload.get("title") or "").strip()
@@ -2837,7 +3001,7 @@ def build_app():
             show_progress="hidden",
         )
 
-        def open_chat_from_profile(action_json, user):
+        def open_chat_from_profile(action_json, user, cur_view, prev_view):
             """Clic dans « Activité récente » : on affiche la page de discussion (le chargement
             de la discussion est fait par do_conv_action, sur le même clic)."""
             try:
@@ -2845,13 +3009,13 @@ def build_app():
             except ValueError:
                 payload = {}
             if user is None or not payload.get("open"):
-                return tuple(gr.update() for _ in page_outputs)
-            return go_to_page("home", user)
+                return tuple(gr.update() for _ in nav_outputs)
+            return go_to_page("home", user, cur_view, prev_view)
 
         conv_action_btn.click(
             open_chat_from_profile,
-            inputs=[conv_action_input, session_user],
-            outputs=page_outputs,
+            inputs=[conv_action_input, session_user, current_view, previous_view],
+            outputs=nav_outputs,
             show_progress="hidden",
         )
 
@@ -2860,7 +3024,7 @@ def build_app():
 
         # Bouton « Conversations » : ouvre/ferme le panneau (JS) et affiche la page de discussion.
         conversations_btn.click(None, js=toggle_sidebar_js)
-        conversations_btn.click(lambda s: go_to_page("home", s), inputs=[session_user], outputs=page_outputs, show_progress="hidden")
+        conversations_btn.click(lambda s, cv, pv: go_to_page("home", s, cv, pv), inputs=[session_user, current_view, previous_view], outputs=nav_outputs, show_progress="hidden")
 
         demo.unload(_forget_view)
 
