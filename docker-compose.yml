@@ -1,5 +1,8 @@
+name: natursql
+
 services:
   app:
+    image: natursql-app:latest
     build:
       context: .
       dockerfile: docker/Dockerfile
