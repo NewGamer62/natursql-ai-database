@@ -80,6 +80,14 @@ class AuthService:
         self._storage = storage or UserStorage()
         self._storage.ensure_schema()
 
+    def get_user(self, first_name: str, last_name: str) -> Optional[User]:
+        """Lookup a user by first and last name (used for signed session restore)."""
+        first_name = (first_name or "").strip()
+        last_name = (last_name or "").strip()
+        if not first_name or not last_name:
+            return None
+        return self._storage.find_by_name(first_name, last_name)
+
     # -- US-04/US-05: connexion -----------------------------------------
 
     def login(self, first_name: str, last_name: str, password: str) -> AuthResult:

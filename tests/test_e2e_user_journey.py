@@ -34,7 +34,7 @@ async def test_e2e_user_journey_signin_restore_chat_reload_csv_and_disconnect():
     ):
         auth = auth_cls.return_value
         auth.login.return_value = AuthResult(True, "Connexion réussie.", user=user)
-        auth.storage.find_by_name.return_value = user
+        auth.get_user.return_value = user
 
         storage = conv_cls.return_value
         storage.list_conversations.return_value = [

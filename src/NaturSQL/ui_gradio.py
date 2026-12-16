@@ -1017,42 +1017,6 @@ body.nsql-hide-sql #conv-chat .nsql-check-note { display: none !important; }
     right: 16px !important;
     z-index: 9500 !important;
 }
-/* Responsive mobile (US-37) : sidebar en tiroir, footer empilé, header fluide */
-@media (max-width: 768px) {
-    .header-bar {
-        flex-wrap: wrap !important;
-        gap: 8px !important;
-        padding: 8px 12px !important;
-    }
-    .header-user-html {
-        position: static !important;
-        transform: none !important;
-        order: 3 !important;
-        width: 100% !important;
-        text-align: center !important;
-    }
-    .sidebar {
-        position: fixed !important;
-        top: 64px !important;
-        left: 0 !important;
-        bottom: 0 !important;
-        z-index: 9000 !important;
-        width: 82vw !important;
-        max-width: 300px !important;
-        box-shadow: 4px 0 24px rgba(0, 0, 0, 0.18) !important;
-    }
-    .footer-container,
-    .footer-row {
-        flex-direction: column !important;
-        flex-wrap: wrap !important;
-        align-items: flex-start !important;
-        gap: 16px !important;
-    }
-    .system-status-container {
-        width: 100% !important;
-        white-space: normal !important;
-    }
-}
 .conv-menu {
     display: none;
     position: fixed;
@@ -1149,6 +1113,91 @@ body.nsql-hide-sql #conv-chat .nsql-check-note { display: none !important; }
     border-radius: 6px !important;
     width: fit-content !important;
     margin: 0 2rem 0 auto !important;
+}
+/* Responsive mobile (US-37) : placé après les règles desktop pour éviter tout écrasement */
+@media (max-width: 768px) {
+    .header .header-bar,
+    .header > .row {
+        flex-wrap: wrap !important;
+        justify-content: space-between !important;
+        gap: 6px !important;
+        padding: 8px 10px !important;
+        position: relative !important;
+    }
+    .header-bar > .block:first-child {
+        flex: 0 0 auto !important;
+        width: auto !important;
+        min-width: 0 !important;
+    }
+    .header-bar .prose h2 {
+        font-size: 16px !important;
+    }
+    .header-profile-row {
+        flex: 0 0 auto !important;
+        width: auto !important;
+        margin-left: auto !important;
+        gap: 6px !important;
+    }
+    .block.header-user-html {
+        position: static !important;
+        left: auto !important;
+        top: auto !important;
+        transform: none !important;
+        order: 3 !important;
+        flex: 1 0 100% !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        text-align: center !important;
+        padding: 2px 0 !important;
+    }
+    .header-user-name {
+        font-size: 14px !important;
+    }
+    .header-btn {
+        padding: 0 10px !important;
+        font-size: 12px !important;
+        height: 34px !important;
+    }
+    #conv-page {
+        width: 100% !important;
+        max-width: 100vw !important;
+        overflow-x: hidden !important;
+    }
+    #conv-sidebar {
+        position: fixed !important;
+        top: 96px !important;
+        left: 0 !important;
+        bottom: 0 !important;
+        z-index: 9000 !important;
+        width: 82vw !important;
+        max-width: 300px !important;
+        box-shadow: 4px 0 24px rgba(0, 0, 0, 0.18) !important;
+    }
+    #conv-main {
+        width: 100% !important;
+        max-width: 100vw !important;
+        min-width: 0 !important;
+        flex: 1 1 100% !important;
+        padding-left: 8px !important;
+        padding-right: 8px !important;
+    }
+    .chat-toolbar {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+    }
+    .footer > .row {
+        flex-direction: column !important;
+        flex-wrap: wrap !important;
+        align-items: flex-start !important;
+        gap: 14px !important;
+    }
+    .system-status-container {
+        width: 100% !important;
+        margin: 0 !important;
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 6px !important;
+    }
 }
 .status-indicator {
     display: flex !important;
@@ -2013,7 +2062,7 @@ def build_app():
 
     with gr.Blocks(title="NaturSQL Profile") as demo:
         session_user = gr.State(None)
-        session_token = gr.BrowserState("", storage_key="natursql_session_v1")
+        session_token = gr.BrowserState("", storage_key="natursql_session_v1", secret=config.SESSION_SECRET)
         current_conv_id = gr.State(None)
         current_view = gr.State("signin")
         previous_view = gr.State("signin")
@@ -2361,7 +2410,7 @@ def build_app():
                     "", "", gr.update(value=[], placeholder=_welcome_banner_html()),
                     _conv_list_html([]), None, "", gr.update(visible=False),
                 )
-            user = auth_service.storage.find_by_name(*identity)
+            user = auth_service.get_user(*identity)
             if user is None:
                 return (
                     None, "", "signin",
