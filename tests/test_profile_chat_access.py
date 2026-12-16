@@ -111,8 +111,11 @@ def test_add_user_msg_blocks_second_question_while_answer_pending(application):
     assert chat_upd["interactive"] is False
     assert chat_upd["value"] == ""
     assert ui_gradio._is_typing(history[-1])
-    with pytest.raises(gr.Error):
-        event.fn("Deuxième question", history)
+    with patch("NaturSQL.ui_gradio.gr.Warning") as warn:
+        blocked_chat, blocked_hist = event.fn("Deuxième question", history)
+    warn.assert_called_once()
+    assert blocked_chat == gr.update()
+    assert blocked_hist == gr.update()
     empty_chat_upd, empty_hist_upd = event.fn("   ", [])
     assert empty_chat_upd == gr.update()
     assert empty_hist_upd == gr.update()

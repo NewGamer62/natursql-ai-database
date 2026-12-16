@@ -78,7 +78,8 @@ class OllamaTests(unittest.TestCase):
         prompt = client.generate.call_args.args[0]
         self.assertIn("Combien ?", prompt)
         self.assertIn("TABLE details", prompt)
-        self.assertEqual(client.generate.call_args.kwargs["options"], {"temperature": 0, "num_predict": -1})
+        from NaturSQL import config
+        self.assertEqual(client.generate.call_args.kwargs["options"], {"temperature": 0, "seed": config.OLLAMA_SEED, "num_predict": -1})
         self.assertIs(client.generate.call_args.kwargs["think"], False)
 
 

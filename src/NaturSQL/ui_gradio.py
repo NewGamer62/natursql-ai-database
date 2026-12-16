@@ -2365,7 +2365,7 @@ def build_app():
                 recent = []
             return _profile_card_html(user, stats), _profile_recent_html(recent)
 
-        def go_to_profile_view(user, cur_view, prev_view):
+        def go_to_profile_view(user, cur_view="home", prev_view="home"):
             pages = go_to_page("profile", user, cur_view, prev_view)
             if user is None:
                 return (*pages, *(gr.update() for _ in range(7)))

@@ -77,7 +77,8 @@ async def test_sql_prompt_contains_schema_and_question(fake_ollama, llm):
     assert SCHEMA in body["prompt"]
     assert QUESTION in body["prompt"]
     assert body["model"] == "test-model"
-    assert body["options"] == {"temperature": 0, "num_predict": -1}
+    from NaturSQL import config
+    assert body["options"] == {"temperature": 0, "seed": config.OLLAMA_SEED, "num_predict": -1}
     assert body["think"] is False
 
 
