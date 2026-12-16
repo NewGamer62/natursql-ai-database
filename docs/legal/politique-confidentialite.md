@@ -29,8 +29,7 @@ Dans le cadre du principe de **minimisation des données (Art. 5-1 c du RGPD)**,
 | **Preuve de consentement** | Date et heure de validation du consentement RGPD (`rgpd_accepted_at`) | Traçabilité légale du consentement (Art. 7 du RGPD) |
 | **Historique conversationnel** | Titres des discussions, questions posées en langage naturel, requêtes SQL générées et réponses | Fourniture de l'historique utilisateur dans la barre latérale |
 
-> [!NOTE]
-> Aucun cookie traceur publicitaire ou outil d'analyse tiers (type Google Analytics) n'est employé sur l'application. Aucun numéro de carte bancaire, moyen de paiement ou donnée financière n'est collecté.
+> **Note :** Aucun cookie traceur publicitaire ou outil d'analyse tiers (type Google Analytics) n'est employé sur l'application. Aucun numéro de carte bancaire, moyen de paiement ou donnée financière n'est collecté.
 
 ---
 

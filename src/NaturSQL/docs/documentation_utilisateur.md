@@ -60,7 +60,7 @@ Grâce à NaturSQL, il vous suffit de **poser vos questions en français naturel
 
 ### 4.2 Se connecter
 
-1. Sur le formulaire **Sign In**, saisissez votre **Prénom**, votre **Nom** et votre **Mot de passe**.
+1. Sur le formulaire **Connexion**, saisissez votre **Prénom**, votre **Nom** et votre **Mot de passe**.
 2. Cliquez sur **« Se connecter »** pour accéder à l'espace de conversation.
 
 ### 4.3 Découvrir l'interface et gérer son historique

@@ -178,6 +178,16 @@ class ConversationStorage:
                 )
                 """
             )
+            cursor.execute(
+                """
+                CREATE TABLE IF NOT EXISTS validated_sql_cache (
+                    question_key     VARCHAR(512) PRIMARY KEY,
+                    sql_query        TEXT         NOT NULL,
+                    updated_at       TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
+                                                  ON UPDATE CURRENT_TIMESTAMP
+                )
+                """
+            )
             try:
                 cursor.execute(
                     "CREATE INDEX IF NOT EXISTS idx_conversations_nom_util ON conversations (nom_util)"
@@ -541,4 +551,44 @@ class ConversationStorage:
                     }
                 )
         return list(history_by_id.values())
-        return list(history_by_id.values())
+
+    @staticmethod
+    def normalize_question_key(question: str) -> str:
+        """Normalize a natural-language question for exact SQL cache lookups."""
+        if not question or not isinstance(question, str):
+            return ""
+        cleaned = " ".join(question.strip().lower().split())
+        return cleaned[:512]
+
+    def save_validated_sql(self, question: str, sql_query: str) -> None:
+        """Store a user-validated (Liked) SQL query for deterministic reuse."""
+        key = self.normalize_question_key(question)
+        sql = (sql_query or "").strip()
+        if not key or not sql:
+            return
+        with db.transaction() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO validated_sql_cache (question_key, sql_query)
+                VALUES (%s, %s)
+                ON DUPLICATE KEY UPDATE sql_query = VALUES(sql_query), updated_at = CURRENT_TIMESTAMP
+                """,
+                (key, sql),
+            )
+
+    def get_validated_sql(self, question: str) -> Optional[str]:
+        """Return a previously validated SQL query for the exact normalized question, if any."""
+        key = self.normalize_question_key(question)
+        if not key:
+            return None
+        with db.transaction() as cursor:
+            cursor.execute(
+                "SELECT sql_query FROM validated_sql_cache WHERE question_key = %s",
+                (key,),
+            )
+            row = cursor.fetchone()
+        if not row:
+            return None
+        if isinstance(row, dict):
+            return row.get("sql_query")
+        return row[0] if row else None

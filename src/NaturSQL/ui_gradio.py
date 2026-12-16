@@ -983,6 +983,7 @@ body.nsql-hide-sql #conv-chat .nsql-check-note { display: none !important; }
     line-height: 1;
     cursor: pointer;
 }
+.conv-item.active .conv-menu-btn,
 .conv-item:hover .conv-menu-btn,
 .conv-item:focus-within .conv-menu-btn,
 .conv-item.menu-open .conv-menu-btn { visibility: visible; }
@@ -1009,6 +1010,48 @@ body.nsql-hide-sql #conv-chat .nsql-check-note { display: none !important; }
 /* Écrans tactiles (pas de survol) : le menu « ⋯ » reste accessible */
 @media (hover: none) {
     .conv-menu-btn { visibility: visible; }
+}
+/* Repositionnement des toasts Gradio sous le header (ne recouvre plus Accueil / Mon Profil / CSV) */
+.toast-wrap {
+    top: 72px !important;
+    right: 16px !important;
+    z-index: 9500 !important;
+}
+/* Responsive mobile (US-37) : sidebar en tiroir, footer empilé, header fluide */
+@media (max-width: 768px) {
+    .header-bar {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+        padding: 8px 12px !important;
+    }
+    .header-user-html {
+        position: static !important;
+        transform: none !important;
+        order: 3 !important;
+        width: 100% !important;
+        text-align: center !important;
+    }
+    .sidebar {
+        position: fixed !important;
+        top: 64px !important;
+        left: 0 !important;
+        bottom: 0 !important;
+        z-index: 9000 !important;
+        width: 82vw !important;
+        max-width: 300px !important;
+        box-shadow: 4px 0 24px rgba(0, 0, 0, 0.18) !important;
+    }
+    .footer-container,
+    .footer-row {
+        flex-direction: column !important;
+        flex-wrap: wrap !important;
+        align-items: flex-start !important;
+        gap: 16px !important;
+    }
+    .system-status-container {
+        width: 100% !important;
+        white-space: normal !important;
+    }
 }
 .conv-menu {
     display: none;
@@ -1488,13 +1531,13 @@ def _status_badges_html() -> str:
         db_text += " — accès aux requêtes à configurer"
 
     ollama_class = "status-dot-online" if ollama_ok else "status-dot-offline"
-    ollama_text = "Pret" if ollama_ok else "Indisponible"
+    ollama_text = "Prêt" if ollama_ok else "Indisponible"
 
     return (
         '<div class="system-status-container">\n'
         '    <div class="status-indicator">\n'
         f'        <span class="status-dot {db_class}"></span>\n'
-        f'        <span>Base de donnees (MariaDB) : {db_text}</span>\n'
+        f'        <span>Base de données (MariaDB) : {db_text}</span>\n'
         '    </div>\n'
         '    <div class="status-indicator">\n'
         f'        <span class="status-dot {ollama_class}"></span>\n'
@@ -1991,11 +2034,11 @@ def build_app():
             # --- Page de Connexion ---
             with gr.Column(visible=True) as signin_page:
                 with gr.Column(elem_classes=["auth-card"]):
-                    gr.Markdown("### Sign In", elem_classes=["text-center"])
-                    gr.HTML('<div style="font-size:11px;color:#888;margin:-6px 0 10px 0;">Tous les champs sont obligatoires.</div>')
+                    gr.Markdown("### Connexion", elem_classes=["text-center"])
+                    gr.HTML('<div style="font-size:11px;color:#888;margin:-6px 0 10px 0;">* Champs obligatoires</div>')
                     
-                    signin_first_name = gr.Textbox(label="Prénom *", placeholder="Jean")
-                    signin_last_name = gr.Textbox(label="Nom *", placeholder="Dupont")
+                    signin_first_name = gr.Textbox(label="Prénom *", placeholder="Jean", lines=1, max_lines=1)
+                    signin_last_name = gr.Textbox(label="Nom *", placeholder="Dupont", lines=1, max_lines=1)
                     signin_password = gr.Textbox(label="Mot de passe *", type="password", placeholder="Mot de passe")
                     
                     signin_status = gr.HTML()
@@ -2007,11 +2050,11 @@ def build_app():
             # --- Page d'Inscription ---
             with gr.Column(visible=False) as signup_page:
                 with gr.Column(elem_classes=["auth-card"]):
-                    gr.Markdown("### Sign Up", elem_classes=["text-center"])
-                    gr.HTML('<div style="font-size:11px;color:#888;margin:-6px 0 10px 0;">Tous les champs sont obligatoires.</div>')
+                    gr.Markdown("### Inscription", elem_classes=["text-center"])
+                    gr.HTML('<div style="font-size:11px;color:#888;margin:-6px 0 10px 0;">* Champs obligatoires</div>')
                     
-                    signup_first_name = gr.Textbox(label="Prénom *", placeholder="Jean")
-                    signup_last_name = gr.Textbox(label="Nom *", placeholder="Dupont")
+                    signup_first_name = gr.Textbox(label="Prénom *", placeholder="Jean", lines=1, max_lines=1)
+                    signup_last_name = gr.Textbox(label="Nom *", placeholder="Dupont", lines=1, max_lines=1)
                     signup_password = gr.Textbox(label="Mot de passe *", type="password", placeholder="Mot de passe", info="8 caractères min., 1 majuscule, 1 chiffre, 1 caractère spécial.")
                     signup_confirm = gr.Textbox(label="Confirmer le mot de passe *", type="password", placeholder="Confirmer le mot de passe")
                     
@@ -2020,7 +2063,7 @@ def build_app():
                         value=False,
                         elem_id="signup-rgpd-cb"
                     )
-                    gr.HTML('<div style="font-size:11px;color:#6b7280;margin:-8px 0 12px 2px;">En cochant cette case, vous consentez au traitement de vos données conformément aux <a href="#" onclick="document.getElementById(\'btn-show-privacy\').click(); return false;" style="text-decoration:underline;color:#2563eb;">politique de confidentialité</a> et <a href="#" onclick="document.getElementById(\'btn-show-cgu\').click(); return false;" style="text-decoration:underline;color:#2563eb;">CGU</a> de NaturSQL.</div>')
+                    gr.HTML('<div style="font-size:11px;color:#6b7280;margin:-8px 0 12px 2px;">En cochant cette case, vous consentez au traitement de vos données conformément à la <a href="#" onclick="document.getElementById(\'btn-show-privacy\').click(); return false;" style="text-decoration:underline;color:#2563eb;">politique de confidentialité</a> et aux <a href="#" onclick="document.getElementById(\'btn-show-cgu\').click(); return false;" style="text-decoration:underline;color:#2563eb;">CGU</a> de NaturSQL.</div>')
 
                     signup_status = gr.HTML()
                     signup_button = gr.Button("S'inscrire", variant="primary")
@@ -2131,7 +2174,7 @@ def build_app():
                             )
                         with gr.Row(elem_classes=["chat-toolbar-right"]):
                             csv_download_btn = gr.DownloadButton(
-                                "Telecharger en CSV",
+                                "Télécharger en CSV",
                                 size="sm",
                                 # Toujours visible, grisé tant qu'aucun résultat n'est exportable
                                 interactive=False,
@@ -2852,6 +2895,15 @@ def build_app():
                 rating = 1 if is_liked else -1
                 conv_storage.add_feedback(conversation_id=current_cid, rating=rating)
             if is_liked:
+                if current_cid is not None:
+                    try:
+                        msgs = conv_storage.get_messages(current_cid) or []
+                        last_assistant = next((m for m in reversed(msgs) if getattr(m, "role", None) == "assistant" and getattr(m, "sql_generated", None)), None)
+                        last_user = next((m for m in reversed(msgs) if getattr(m, "role", None) == "user" and not str(getattr(m, "content", "")).startswith("[Correction")), None)
+                        if last_user and last_assistant and last_assistant.sql_generated:
+                            conv_storage.save_validated_sql(last_user.content, last_assistant.sql_generated)
+                    except Exception:
+                        pass
                 if current_cid is not None and _learn_from_liked_correction(
                     conv_storage, current_cid, getattr(like_data, "index", None)
                 ):

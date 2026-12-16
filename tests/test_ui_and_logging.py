@@ -215,7 +215,7 @@ class UiAndLoggingTests(unittest.TestCase):
             comp.label for comp in app.blocks.values()
             if isinstance(comp, gr.DownloadButton)
         ]
-        self.assertEqual(download_labels, ["Telecharger en CSV"])
+        self.assertEqual(download_labels, ["Télécharger en CSV"])
 
         # Verify RGPD Checkbox exists
         rgpd_checkboxes = [
@@ -246,7 +246,7 @@ class UiAndLoggingTests(unittest.TestCase):
 
         with patch("NaturSQL.ui_gradio.get_system_status", return_value={"mariadb": True, "ollama": False}):
             badges = _status_badges_html()
-            self.assertIn("Base de donnees (MariaDB) : En ligne", badges)
+            self.assertIn("Base de données (MariaDB) : En ligne", badges)
             self.assertIn("Serveur IA (Ollama) : Indisponible", badges)
             self.assertIn("status-dot-online", badges)
             self.assertIn("status-dot-offline", badges)

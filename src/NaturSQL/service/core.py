@@ -67,7 +67,7 @@ FORBIDDEN_SQL = re.compile(
 FORBIDDEN_SYSTEM_PATTERNS = re.compile(
     r"\b(information_schema|performance_schema|mysql)\b"
     r"|(?:\b|`)(sys)(?:\b|`)\s*\."
-    r"|(?<!\bAS )\b(comptes?|utilisateurs?|privileges_utilisateurs|conversations|messages|message_feedbacks|learned_rules)\b",
+    r"|(?<!\bAS )\b(comptes?|utilisateurs?|privileges_utilisateurs|conversations|messages|message_feedbacks|learned_rules|validated_sql_cache)\b",
     re.IGNORECASE,
 )
 
@@ -81,6 +81,7 @@ _SENSITIVE_TABLE_NAMES = {
     "messages",
     "message_feedbacks",
     "learned_rules",
+    "validated_sql_cache",
 }
 
 _SYSTEM_SCHEMAS = {
